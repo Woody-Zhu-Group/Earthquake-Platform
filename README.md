@@ -17,7 +17,7 @@ Boxes, starting magnitude cut-offs, baseline length and monitoring length are in
 catalogue (USGS / JMA) -> per region: baseline (10 y) | monitoring (1 y)
    -> unit cube (time unit = baseline length) -> f0 fitted on the baseline
    -> SpatioTemporalDetector.online over the monitoring period -> cusum_<region>.json
-website: one world map; events worldwide (USGS live, M4.5+) plus each region's own events; the detector layers exist only inside the four regions; click a region to zoom in
+website: one world map with the detector regions as boxes; clicking a region loads its events and detector output and zooms in. Nothing is drawn outside the regions
 ```
 
 The detector needs PyTorch, so it runs in Python (`services/change_detection`); the website (`website/`, published from `docs/`) only displays its output.
@@ -31,13 +31,16 @@ cp data/outputs/*.json docs/data/                        # publish (mkdir -p doc
 python scripts/serve_site.py                             # http://127.0.0.1:8770/
 ```
 
-Single region: `--region california`. No network: `--region synthetic` (the lab's simulator). Japan from a file you downloaded:
+Your own catalogue: `--catalog-file quakes.csv --name "My catalogue" [--bbox W S E N] [--min-mag 3] [--monitor-days 365 | --monitor-start 2024-01-01]` (everything before the monitoring period defines normal). Single region: `--region california`. No network: `--region synthetic` (the lab's simulator). Japan from a file you downloaded:
 `--region japan --jma-file h2024.zip`. Options: [`services/change_detection/README.md`](services/change_detection/README.md).
 To try the interface without PyTorch, open the page and load `tests/fixtures/standin_california.json` with the file picker (labelled as a stand-in on screen).
 
 ## Using the portal
 
-* **World map, click to zoom:** events are drawn worldwide, but the CUSUM detector only runs on the four boxes (precomputed by the Python service, loaded from `docs/data`). Click a box or its chip to zoom in and see that region's anomaly zones, tau and statistic; `Esc` or the World button zooms out. Outside the boxes there is no detector output.
+* **World map, click to zoom:** the world view shows only the four region boxes with their monitoring period and peak CUSUM. Events and detector output are fetched when you click a region (precomputed by the Python service, from `docs/data`), which zooms in and shows that region's events, the anomaly zone the algorithm identified, tau and the statistic; `Esc` or the World button zooms out. There are no events outside the regions.
+* **The anomaly zone is the main layer:** drawn as a faint fill plus contour lines (14 levels by default, adjustable up to 30; every 4th line is bold, like a topographic map). Event density is off by default and faint when on; events are small markers (orange = anomalous).
+* **Time axis per region:** each region is scrolled over its own monitoring period (JMA can end earlier than USGS because its catalogue lags). On the strip, drag the shaded window to move it, drag its left edge to resize it, or click to jump; the window never starts before the data does.
+* **Your data:** upload a catalogue (`.csv`: time, latitude, longitude, magnitude; optional depth) to see it as its own region, or a result `.json` to see full CUSUM output. With `python scripts/serve_site.py` and PyTorch installed, an uploaded catalogue gets a **Run CUSUM** button that runs the detector on it. On GitHub Pages (static) run `python -m services.change_detection --catalog-file your.csv --name "My catalogue"` and upload the resulting `cusum_custom-*.json`.
 * **Scroll through time:** wheel on the timeline strip (Shift = 5x, Alt = 0.2x), drag a strip, or use the keyboard (`←` `→`, `Shift` = 10x, `Home`, `End`, `Space`). `Shift`+wheel over a map scrolls time too; a checkbox makes plain wheel do so (otherwise it zooms). Play/pause and the top slider still work.
 * **Two kernels:** one smooths events in the observation window, one smooths the detector's anomaly region at the cursor time. Each has its own kernel (Gaussian, Epanechnikov, quartic, uniform), bandwidth in km and colour saturation. Colour is absolute, so brightness is comparable while scrolling.
 * **Info chips** (world view: one per region; zoomed: the selected region) show events in the window, the CUSUM statistic now and at its peak, the change-point estimate tau, the size of the region, and how much history defines normal. An optional layer shows the long-term normal rate on the same scale as the events.

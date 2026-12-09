@@ -28,30 +28,39 @@ modules, so double-clicking `index.html` (`file://`) does not work.
 
 ## Data
 
-On start the page reads `./regions.json` (the four regions), then `./data/index.json` and the result files it lists.
-Worldwide events come live from USGS (M4.5+, chunked); inside regions that have a result file, that file's events are used instead. A region without a result file is still clickable but shows a notice.
-Result files can also be loaded by hand with the file picker.
+On start the page reads `./regions.json` (the four regions) and `./data/index.json` (which regions have results, their
+monitoring period and peak statistic). Result files are **not** loaded up front: clicking a region fetches its
+`cusum_<region>.json` (events, anomaly zones, statistic) once. There are no events outside the regions. A region without a
+result file is still clickable but shows a notice.
+
+**Your data** (sidebar): a `.csv` catalogue (columns `time`, `latitude`, `longitude`, `magnitude`; header names are matched
+case-insensitively, times are UTC unless they carry an offset, epoch s/ms work) becomes its own region showing events only;
+a result `.json` for any region id is added to the map (new ids get their own box). If `scripts/serve_site.py` is running with PyTorch
+available, `/api/capabilities` reports it and an uploaded catalogue gets a **Run CUSUM** button (`/api/run`, then polling `/api/job`).
+Static hosting has no such API; the page then shows the `--catalog-file` command instead.
 
 To try the interface without running PyTorch, load `tests/fixtures/standin_california.json` with the file picker.
 It is produced by a stand-in scorer and is labelled as such on screen; it is not output of the score-matching model.
 
 ## Time navigation
 
-All panels share one time cursor. Move it by scrolling on any timeline strip, dragging a strip, dragging the top slider,
-the step buttons, or the keyboard (`←`/`→`, `Shift` = 10x, `Home`/`End`, `Space`). `Shift`+wheel over a map scrolls time;
-a checkbox makes the plain wheel over maps do so too (otherwise it zooms). On a strip, `Shift` scrolls 5x faster and `Alt`
-5x slower. The strip shows events per period (blue), the CUSUM statistic (magenta), the observation window (shaded),
-the current change-point estimate tau (dashed orange) and the cursor (white).
+The time axis is the selected region's own monitoring period. Move the cursor (the window's right edge) by scrolling on the
+strip, dragging, the top slider, the step buttons, or the keyboard (`←`/`→`, `Shift` = 10x, `Home`/`End`, `Space`). On the strip,
+drag the shaded window to move it, drag its left edge to resize it (the Observation-window slider follows), or click to jump.
+`Shift`+wheel over the map scrolls time; a checkbox makes the plain wheel do so too (otherwise it zooms). The strip shows events per
+period (blue), the CUSUM statistic (magenta), the window (shaded), the current change-point estimate tau (dashed orange) and the
+cursor (white). The window is clipped to the start of the data.
 
 ## Kernels
 
 Two separate kernel layers, each with its own kernel shape, bandwidth h (km) and saturation:
 
 * **Event kernel**: smooths the events in the observation window (each counts 1, or magnitude/5).
-* **Anomaly-zone kernel**: smooths the detector's estimated region omega at the cursor time, weighted by each point's
-  anomaly measure (0..1).
+* **Anomaly-zone kernel** (the main layer): smooths the detector's estimated region omega at the cursor time, weighted by each
+  point's anomaly measure (0..1), on a finer grid than the event layer. Drawn as a faint fill plus contour lines at `n` evenly spaced
+  levels (4 to 30, default 14; every 4th is bold). Contour levels are fractions of the colour scale, so they are comparable over time.
 
 Colour is absolute: 1.0 = `saturation` unit-weight points stacked in one place, so intensity is comparable while
 scrolling. Kernels are evaluated in km on the sphere's local scale; if a bandwidth is finer than the screen resolves it is
-widened to 1.5 grid cells and the panel says so ("h≈ ... km"). An optional third layer shows the long-term normal rate as
+widened to 1.5 grid cells and the info row says so ("h≈ ... km"). An optional third layer shows the long-term normal rate as
 the expected number of events in the window, on the same colour scale as the events layer.

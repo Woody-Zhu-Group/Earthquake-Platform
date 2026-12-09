@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REGIONS_FILE = Path(__file__).with_name("regions.json")
-CATALOGS = ("usgs", "jma")
+CATALOGS = ("usgs", "jma", "csv")
 
 
 @dataclass(frozen=True)
@@ -14,7 +14,7 @@ class Region:
     id: str
     name: str
     bbox: tuple            # (west, south, east, north) degrees
-    catalog: str           # "usgs" | "jma"
+    catalog: str           # "usgs" | "jma" | "csv" (user-uploaded)
     min_mag: float         # starting completeness magnitude; raised automatically if an event cap would be exceeded
     baseline_years: float  # long-term period that defines "normal"
     monitor_days: float    # length of the online-detection period

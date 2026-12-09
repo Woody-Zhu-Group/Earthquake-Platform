@@ -10,32 +10,37 @@
 <body>
 <aside id="sidebar">
   <h2>CUSUM Portal</h2>
-  <p class="hint">Earthquakes are shown worldwide. The score-matching CUSUM detector runs only on the outlined regions: <b>click a region box</b> to zoom in and see its anomaly zones, change point and statistic. <kbd>Esc</kbd> returns to the world view.</p>
+  <p class="hint">The score-matching CUSUM detector runs on the outlined regions. <b>Click a region</b> to load its events and see the anomaly zones the algorithm identifies, its change point and statistic. Events are shown only inside regions. <kbd>Esc</kbd> returns to the world view.</p>
 
   <div class="control-group">
-    <label class="section-title">Detector results</label>
-    <input type="file" id="results-file" accept="application/json,.json" multiple>
-    <span class="hint">Load <code>cusum_&lt;region&gt;.json</code> files written by <code>python -m services.change_detection</code>. Files in <code>./data/</code> load automatically.</span>
+    <label class="section-title">Your data</label>
+    <input type="file" id="results-file" accept=".json,.csv,application/json,text/csv" multiple>
+    <span class="hint"><b>Catalogue (.csv)</b> with columns time, latitude, longitude, magnitude: shown on the map as its own region. <b>Result (.json)</b> from <code>python -m services.change_detection</code>: shown with the full CUSUM output. Files in <code>./data/</code> are listed automatically and loaded when you click their region.</span>
+    <div id="run-opts" style="display:none">
+      <div class="label-val"><span>Monitoring days (blank = automatic)</span></div>
+      <input type="number" id="run-monitor-days" min="1" placeholder="auto">
+      <span class="hint">The local server can run the detector on an uploaded catalogue: select it, then press <b>Run CUSUM</b>.</span>
+    </div>
   </div>
   <div id="status-msg" class="status-msg" role="status" aria-live="polite"></div>
 
   <div class="control-group">
     <label class="section-title">Time</label>
     <div class="label-val"><span>Observation window</span><span id="window-val">30 days</span></div>
-    <input type="range" id="window-slider" min="1" max="180" value="30" step="1">
+    <input type="range" id="window-slider" min="1" max="365" value="30" step="1">
     <label class="checkbox-group"><input type="checkbox" id="wheel-map"><span>Mouse wheel on maps scrolls time (Shift+wheel always does)</span></label>
-    <span class="hint">Scroll on a timeline strip, drag it, or use <kbd>←</kbd> <kbd>→</kbd> (<kbd>Shift</kbd> = 10&times;), <kbd>Home</kbd>/<kbd>End</kbd>, <kbd>Space</kbd>.</span>
+    <span class="hint">The time axis is the selected region's own monitoring period. On the strip: drag the shaded window to move it, drag its left edge to resize it, or click to jump. Also scroll, or use <kbd>←</kbd> <kbd>→</kbd> (<kbd>Shift</kbd> = 10&times;), <kbd>Home</kbd>/<kbd>End</kbd>, <kbd>Space</kbd>.</span>
   </div>
 
   <div class="control-group">
     <label class="section-title">Events</label>
-    <div class="label-val"><span>Minimum magnitude (outside the selected region)</span><span id="min-mag-val">M ≥ 4.5</span></div>
-    <input type="range" id="min-mag" min="2.5" max="7" value="4.5" step="0.1">
-    <span class="hint">Worldwide events come from USGS at M4.5+. A selected region always shows its full detector catalogue.</span>
+    <div class="label-val"><span>Minimum magnitude shown</span><span id="min-mag-val">all</span></div>
+    <input type="range" id="min-mag" min="0" max="7" value="0" step="0.1">
+    <span class="hint">Events come from the region's detector catalogue and are loaded when you click it.</span>
   </div>
 
   <div class="control-group">
-    <label class="section-title">Event kernel</label>
+    <label class="section-title">Event density (context)</label>
     <select id="ev-kernel"></select>
     <div class="label-val"><span>Bandwidth h</span><span id="ev-bw-val">50 km</span></div>
     <input type="range" id="ev-bw" min="5" max="500" value="50" step="5">
@@ -45,18 +50,20 @@
   </div>
 
   <div class="control-group">
-    <label class="section-title">Anomaly-zone kernel</label>
-    <select id="zone-style"><option value="both">Show: contours + faint fill</option><option value="contours">Show: contours only</option><option value="fill">Show: fill only</option></select>
+    <label class="section-title">Anomaly zones: what the algorithm identifies</label>
+    <select id="zone-style"><option value="both">Show: contour lines + faint fill</option><option value="contours">Show: contours only</option><option value="fill">Show: fill only</option></select>
     <select id="zn-kernel"></select>
-    <div class="label-val"><span>Bandwidth h</span><span id="zn-bw-val">100 km</span></div>
-    <input type="range" id="zn-bw" min="5" max="800" value="100" step="5">
+    <div class="label-val"><span>Bandwidth h</span><span id="zn-bw-val">60 km</span></div>
+    <input type="range" id="zn-bw" min="5" max="800" value="60" step="5">
     <div class="label-val"><span>Saturation</span><span id="zn-sat-val">2</span></div>
     <input type="range" id="zn-sat" min="1" max="20" value="2" step="1">
+    <div class="label-val"><span>Contour detail</span><span id="contour-levels-val">14 levels</span></div>
+    <input type="range" id="contour-levels" min="4" max="30" value="14" step="1">
   </div>
 
   <div class="control-group">
     <label class="section-title">Layers</label>
-    <label class="checkbox-group"><input type="checkbox" id="show-events" checked><span>Event density (kernel)</span></label>
+    <label class="checkbox-group"><input type="checkbox" id="show-events"><span>Event density (kernel, faint context)</span></label>
     <label class="checkbox-group"><input type="checkbox" id="show-zones" checked><span>CUSUM anomaly zones (kernel)</span></label>
     <label class="checkbox-group"><input type="checkbox" id="show-baseline"><span>Long-term normal (expected events in window)</span></label>
     <label class="checkbox-group"><input type="checkbox" id="show-markers" checked><span>Event markers (orange ring = anomalous)</span></label>
@@ -66,7 +73,7 @@
 
   <div class="legend">
     <div class="label-val"><span>Events</span><span class="legend-bar events"></span></div>
-    <div class="label-val"><span>Anomaly zones (contours at 12 / 30 / 55 / 85 % of the scale)</span><span class="legend-bar zones"></span></div>
+    <div class="label-val"><span>Anomaly zones (contour lines; every 4th is bold)</span><span class="legend-bar zones"></span></div>
     <div class="label-val"><span>Long-term normal</span><span class="legend-bar baseline"></span></div>
     <div class="hint">Colour is absolute (not rescaled per frame), so brightness is comparable as you scroll. Kernels are widened automatically when a bandwidth is finer than the screen can show.</div>
   </div>

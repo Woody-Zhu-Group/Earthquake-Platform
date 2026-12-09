@@ -110,3 +110,23 @@ def test_event_cap_raises_one_shared_magnitude_cutoff():
     assert r["meta"]["min_mag"] > r["meta"]["min_mag_requested"]
     assert r["meta"]["n_baseline"] <= 300
     assert all(e[3] >= r["meta"]["min_mag"] for e in r["events"])
+
+
+def test_run_catalog_splits_normal_from_monitoring_and_uses_the_data_extent():
+    from services.change_detection.pipeline import run_catalog
+    cat = catalogue(burst=True)
+    r = run_catalog(cat, "My catalogue", cfg=CFG, score_cls=StandInScore, detector_cls=SpatioTemporalDetector)
+    assert r["region"]["id"] == "custom-my-catalogue" and r["region"]["catalog"] == "csv"
+    t = r["time"]
+    assert t["baseline_start_ms"] < t["monitor_start_ms"] < t["monitor_end_ms"]
+    assert (t["monitor_end_ms"] - t["monitor_start_ms"]) / 86_400_000 == pytest.approx(365, abs=2)   # capped at a year
+    assert r["meta"]["n_baseline"] > r["meta"]["n_monitor"] > 0 and r["region"]["bbox"][0] <= cat["lon"].min()
+
+
+def test_run_catalog_monitor_start_and_validation():
+    from services.change_detection.pipeline import run_catalog
+    cat = catalogue(burst=False)
+    r = run_catalog(cat, "x", monitor_start="2025-01-01", cfg=CFG, score_cls=StandInScore, detector_cls=SpatioTemporalDetector)
+    assert pd.Timestamp(r["time"]["monitor_start_ms"], unit="ms") == pd.Timestamp("2025-01-01")
+    with pytest.raises(ValueError, match="monitoring period must start inside"):
+        run_catalog(cat, "x", monitor_start="2090-01-01", cfg=CFG, score_cls=StandInScore, detector_cls=SpatioTemporalDetector)

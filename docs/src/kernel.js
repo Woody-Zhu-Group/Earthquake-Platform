@@ -178,5 +178,8 @@ export function gridToLatLng(bounds, nx, ny, x, y) {
   return [invMercY(yN - ((y + 0.5) * (yN - yS)) / ny), bounds.west + (x + 0.5) * ((bounds.east - bounds.west) / nx)];
 }
 
-/** Contour levels as fractions of the colour-scale maximum (peakDensity * saturation). */
-export const CONTOUR_FRACTIONS = [0.12, 0.3, 0.55, 0.85];
+/** `n` contour levels as fractions of the colour-scale maximum (peakDensity * saturation), evenly spread 4%..96%. */
+export function contourFractions(n) {
+  n = Math.max(1, Math.round(n));
+  return n === 1 ? [0.3] : Array.from({ length: n }, (_, i) => 0.04 + (0.92 * i) / (n - 1));
+}

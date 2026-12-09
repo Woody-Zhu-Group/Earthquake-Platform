@@ -44,16 +44,24 @@ export async function fetchTectonicPlates() {
   return getJson("https://raw.githubusercontent.com/fraxen/tectonicplates/master/GeoJSON/PB2002_boundaries.json");
 }
 
-/** Worldwide USGS events for [t0, t1], fetched in chunks so no single query reaches the FDSN limit. */
-export async function fetchGlobalEventsLive(t0, t1, minMag = 4.5, { chunkDays = 90, maxChunks = 14 } = {}) {
-  const iso = (ms) => new Date(ms).toISOString().slice(0, 19);
-  const step = chunkDays * 86_400_000;
-  const spans = [];
-  for (let a = t0; a < t1 && spans.length < maxChunks; a += step) spans.push([a, Math.min(t1, a + step)]);
-  const parts = await Promise.all(spans.map(([a, b]) => getJson(`${FDSN_URL}?${new URLSearchParams({
-    format: "geojson", starttime: iso(a), endtime: iso(b), minmagnitude: String(minMag),
-    eventtype: "earthquake", orderby: "time-asc", limit: String(FDSN_LIMIT),
-  })}`)));
-  const seen = new Set();
-  return parts.flatMap(parseFeatures).filter((e) => (seen.has(e.id) ? false : seen.add(e.id))).sort((a, b) => a.timeMs - b.timeMs);
+/** The optional local run service (scripts/serve_site.py). Static hosting has none: this resolves to {run:false}. */
+export async function getCapabilities() {
+  try { return await getJson("./api/capabilities"); } catch { return { run: false }; }
+}
+
+/** Start a detector run on an uploaded catalogue and wait for it. `onStatus(text)` gets progress updates. */
+export const runConfig = { pollMs: 1500 };   // a constant so tests can poll quickly
+
+export async function runCatalogOnServer(payload, onStatus = () => {}, { maxPolls = 4000 } = {}) {
+  const res = await fetch("./api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+  for (let i = 0; i < maxPolls; i++) {
+    await new Promise((r) => setTimeout(r, runConfig.pollMs));
+    const job = await getJson(`./api/job?id=${encodeURIComponent(body.job)}`);
+    if (job.status === "done") return job.result;
+    if (job.status === "error") throw new Error(job.error);
+    onStatus(job.status === "queued" ? "Waiting for the detector…" : "Running the CUSUM detector…");
+  }
+  throw new Error("The run took too long; check the server console");
 }

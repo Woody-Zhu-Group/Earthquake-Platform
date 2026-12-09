@@ -108,22 +108,47 @@ def read_zip_bytes(blob: bytes) -> bytes:
         return b"\n".join(zf.read(n) for n in sorted(zf.namelist()) if not n.endswith("/"))
 
 
+CACHE_REFRESH_DAYS = 7
+
+
+def _download_year(year: int, timeout: float):
+    """Raw zip bytes, or ``None`` when JMA has not published that year (HTTP 404)."""
+    print(f"[*] Downloading JMA hypocenter file for {year}...")
+    try:
+        response = requests.get(JMA_URL.format(year=year), timeout=timeout,
+                                headers={"User-Agent": "cusum-platform/1.0 (research)"})
+    except requests.RequestException as exc:
+        raise JmaFetchError(f"Could not reach JMA for {year}: {exc}") from exc
+    if response.status_code == 404:
+        return None
+    if not response.ok:
+        raise JmaFetchError(f"JMA returned HTTP {response.status_code} for {year}")
+    return response.content
+
+
+def _is_stale(path: Path, year: int, now=None) -> bool:
+    """JMA keeps extending the current and previous year's file; older years never change."""
+    now = pd.Timestamp.now() if now is None else pd.Timestamp(now)
+    age_days = (now - pd.Timestamp(path.stat().st_mtime, unit="s")).days
+    return year >= now.year - 1 and age_days >= CACHE_REFRESH_DAYS
+
+
 def fetch_jma_year(year: int, bbox=None, min_mag=None, timeout: float = 120.0):
-    """One yearly file (cached). ``None`` when JMA has not published that year (HTTP 404)."""
+    """One yearly file (cached; recent years are re-downloaded weekly). ``None`` when JMA has not published it."""
     path = cache_dir() / f"h{year}.zip"
-    if not path.exists():
-        print(f"[*] Downloading JMA hypocenter file for {year}...")
+    if not path.exists() or _is_stale(path, year):
         try:
-            response = requests.get(JMA_URL.format(year=year), timeout=timeout,
-                                    headers={"User-Agent": "cusum-platform/1.0 (research)"})
-        except requests.RequestException as exc:
-            raise JmaFetchError(f"Could not reach JMA for {year}: {exc}") from exc
-        if response.status_code == 404:
+            blob = _download_year(year, timeout)
+        except JmaFetchError as exc:
+            if not path.exists():
+                raise
+            print(f"[!] {exc}; using the cached file")
+            blob = None
+        if blob is None and not path.exists():
             return None
-        if not response.ok:
-            raise JmaFetchError(f"JMA returned HTTP {response.status_code} for {year}")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(response.content)
+        if blob is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(blob)
     try:
         return parse_hypocenter_bytes(read_zip_bytes(path.read_bytes()), bbox=bbox, min_mag=min_mag)
     except zipfile.BadZipFile as exc:

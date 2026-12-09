@@ -6,6 +6,7 @@ online section; this module prepares their input and reshapes their output for t
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -86,6 +87,8 @@ def run_region(region: Region, as_of=None, cfg: DetectionConfig | None = None, *
     if events.empty:
         raise ValueError(f"{region.name}: the catalogue returned no events")
     coverage = events["time"].max() if region.catalog == "jma" else None
+    if progress and coverage is not None and (as_of - coverage).days > 60:
+        print(f"[!] The JMA catalogue ends {coverage.date()}: monitoring ends there, not at {as_of.date()}.")
     b0, m0, m1 = plan_periods(as_of, baseline_years, monitor_days, coverage)
 
     events = events.sort_values("time", kind="stable")
@@ -200,3 +203,44 @@ def stat_csv(result: dict) -> pd.DataFrame:
         "time": pd.to_datetime(result["tt_ms"], unit="ms"), "tau": pd.to_datetime(result["tau_ms"], unit="ms"),
         "cusum_stat": result["stat"], "region_points": [len(z) for z in result["zone_index"]],
     })
+
+
+def slugify(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-") or "catalog"
+
+
+def run_catalog(events: pd.DataFrame, name: str, *, bbox=None, min_mag=None, monitor_days=None, monitor_start=None,
+                cfg: DetectionConfig | None = None, score_cls=None, detector_cls=None, progress=False) -> dict:
+    """Run the detector on a user-supplied catalogue: everything before the monitoring period defines "normal".
+
+    The monitoring period is the last ``monitor_days`` (default: a fifth of the catalogue, at most a year) unless
+    ``monitor_start`` says where it begins. ``bbox`` defaults to the catalogue's extent plus a small margin.
+    """
+    cfg = cfg or DetectionConfig()
+    if events.empty:
+        raise ValueError("The catalogue has no events")
+    events = events.sort_values("time", kind="stable")
+    if bbox is None:
+        w, e = events["lon"].min(), events["lon"].max()
+        s_, n = events["lat"].min(), events["lat"].max()
+        pad = max(0.25, 0.05 * max(e - w, n - s_))
+        bbox = (max(-180.0, w - pad), max(-90.0, s_ - pad), min(180.0, e + pad), min(90.0, n + pad))
+    bbox = tuple(float(v) for v in bbox)
+    events = events[(events["lon"] >= bbox[0]) & (events["lon"] <= bbox[2]) & (events["lat"] >= bbox[1]) & (events["lat"] <= bbox[3])]
+    if events.empty:
+        raise ValueError("No catalogue events fall inside the bounding box")
+    first, last = events["time"].min().normalize(), events["time"].max().normalize()
+    if monitor_start is not None:
+        m0 = pd.Timestamp(monitor_start).normalize()
+    else:
+        days = monitor_days or min(YEAR_DAYS, max(1.0, (last - first).days / 5))
+        m0 = last - pd.Timedelta(days=float(days))
+    if not (first < m0 < last):
+        raise ValueError(f"The monitoring period must start inside the catalogue ({first.date()} to {last.date()})")
+    mc = float(min_mag) if min_mag is not None else float(np.floor(events["mag"].min() * 10) / 10)
+    region = Region(id="custom-" + slugify(name), name=str(name), bbox=bbox, catalog="csv", min_mag=mc,
+                    baseline_years=max((m0 - first).days, 1) / YEAR_DAYS, monitor_days=max((last - m0).days, 1))
+    baseline = events[events["time"] < m0]
+    monitor = events[(events["time"] >= m0) & (events["time"] <= last + pd.Timedelta(days=1))]
+    return run_detection(baseline, monitor, region, (first, m0, last), cfg, score_cls=score_cls,
+                         detector_cls=detector_cls, progress=progress)

@@ -92,3 +92,52 @@ def test_zip_reader_concatenates_members():
         zf.writestr("h2024a", record() + b"\n")
         zf.writestr("h2024b", record(when=(2024, 2, 2, 12, 0)) + b"\n")
     assert len(parse_hypocenter_bytes(read_zip_bytes(buf.getvalue()))) == 2
+
+
+def _zip_bytes():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("h.txt", record() + b"\n")
+    return buf.getvalue()
+
+
+@pytest.fixture()
+def jma_cache(tmp_path, monkeypatch):
+    from services.data_query import jma
+    monkeypatch.setenv("JMA_CACHE_DIR", str(tmp_path))
+    calls = []
+
+    class Resp:
+        status_code, ok, content = 200, True, _zip_bytes()
+
+    monkeypatch.setattr(jma.requests, "get", lambda url, **kw: calls.append(url) or Resp())
+    return tmp_path, calls, jma
+
+
+def test_recent_years_are_refreshed_weekly_but_old_years_stay_cached(jma_cache):
+    import os
+    import time as _t
+    path, calls, jma = jma_cache
+    this_year = pd.Timestamp.now().year
+    for year in (this_year - 1, 2015):
+        (path / f"h{year}.zip").write_bytes(_zip_bytes())
+        os.utime(path / f"h{year}.zip", (_t.time() - 30 * 86400,) * 2)       # a month old
+    jma.fetch_jma_year(this_year - 1)
+    jma.fetch_jma_year(2015)
+    assert [u.rsplit("/", 1)[1] for u in calls] == [f"h{this_year - 1}.zip"]
+    jma.fetch_jma_year(this_year - 1)                                         # just refreshed: no second download
+    assert len(calls) == 1
+
+
+def test_a_failed_refresh_falls_back_to_the_cached_file(jma_cache, monkeypatch):
+    import os
+    import time as _t
+    path, calls, jma = jma_cache
+    year = pd.Timestamp.now().year
+    (path / f"h{year}.zip").write_bytes(_zip_bytes())
+    os.utime(path / f"h{year}.zip", (_t.time() - 30 * 86400,) * 2)
+
+    def boom(url, **kw):
+        raise jma.requests.ConnectionError("offline")
+    monkeypatch.setattr(jma.requests, "get", boom)
+    assert len(jma.fetch_jma_year(year)) == 1

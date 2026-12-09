@@ -8,12 +8,13 @@ export function validateResult(doc) {
   if (!doc || typeof doc !== "object") fail("not a JSON object");
   if (doc.version !== RESULT_VERSION) fail(`version ${doc.version} (expected ${RESULT_VERSION})`);
   if (!doc.region?.id) fail("missing region.id");
+  const cols = doc.event_columns ?? [];
+  if (["time_ms", "lon", "lat", "mag", "measure"].some((c) => !cols.includes(c))) fail("event_columns incomplete");
+  if (doc.meta?.catalog_only) return doc;                       // an uploaded catalogue: events only, no detector output
   const n = doc.tt_ms?.length;
   if (!n || doc.stat?.length !== n || doc.tau_ms?.length !== n || doc.zone_index?.length !== n) fail("time-grid arrays differ in length");
   const nz = doc.zone_points?.length ?? 0;
   for (const ids of doc.zone_index) for (const i of ids) if (!(i >= 0 && i < nz)) fail("zone_index points outside zone_points");
-  const cols = doc.event_columns ?? [];
-  if (["time_ms", "lon", "lat", "mag", "measure"].some((c) => !cols.includes(c))) fail("event_columns incomplete");
   for (let k = 1; k < n; k++) if (doc.tt_ms[k] < doc.tt_ms[k - 1]) fail("tt_ms not ascending");
   return doc;
 }
@@ -32,12 +33,13 @@ export class RegionResult {
     this.maxStat = Math.max(0, ...doc.stat);
     this.baselineMs = doc.time.monitor_start_ms - doc.time.baseline_start_ms;
     this.standin = Boolean(doc.meta?.standin);
+    this.catalogOnly = Boolean(doc.meta?.catalog_only);
   }
 
   /** Detector state at time t: the last grid time <= t (the detector only knows the past). */
   stateAt(tMs) {
     const d = this.doc;
-    const i = indexAtOrBefore(d.tt_ms, tMs);
+    const i = indexAtOrBefore(d.tt_ms ?? [], tMs);
     if (i < 0) return { index: -1, stat: 0, tauMs: null, zone: [] };
     return {
       index: i, stat: d.stat[i], tauMs: d.tau_ms[i],

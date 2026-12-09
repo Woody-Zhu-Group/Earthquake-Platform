@@ -12,7 +12,7 @@ from services.data_query import JmaFetchError, UsgsFetchError
 from shared.paths import output_dir
 from shared.regions import load_regions
 
-from .pipeline import DetectionConfig, run_region, stat_csv, write_result
+from .pipeline import DetectionConfig, run_catalog, run_region, slugify, stat_csv, write_result
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -23,6 +23,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--as-of", help="end of the monitoring period, YYYY-MM-DD (default: today, UTC)")
     p.add_argument("--baseline-years", type=float, help="override the region's long-term baseline length")
     p.add_argument("--monitor-days", type=float, help="override the region's monitoring length")
+    p.add_argument("--catalog-file", help="your own catalogue (CSV: time, latitude, longitude, magnitude) instead of a region")
+    p.add_argument("--name", help="name for --catalog-file (default: the file name)")
+    p.add_argument("--bbox", nargs=4, type=float, metavar=("W", "S", "E", "N"), help="bounding box for --catalog-file (default: data extent)")
+    p.add_argument("--min-mag", type=float, help="completeness magnitude for --catalog-file")
+    p.add_argument("--monitor-start", help="start of the monitoring period for --catalog-file, YYYY-MM-DD")
     p.add_argument("--jma-file", help="local JMA hypocenter file (.zip or text) instead of downloading")
     d = DetectionConfig()
     p.add_argument("--max-baseline-events", type=int, default=d.max_baseline_events)
@@ -41,8 +46,44 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def write_index(out: Path, entries: list) -> None:
-    (out / "index.json").write_text(json.dumps({"regions": entries}, indent=1), encoding="utf-8")
+def write_index(out: Path, entries: list, merge: bool = False) -> None:
+    """``merge`` keeps entries of earlier runs (used for user catalogues so they do not wipe the four regions)."""
+    path = out / "index.json"
+    if merge and path.exists():
+        old = json.loads(path.read_text(encoding="utf-8")).get("regions", [])
+        new_ids = {e["id"] for e in entries}
+        entries = [e for e in old if e.get("id") not in new_ids] + entries
+    path.write_text(json.dumps({"regions": entries}, indent=1), encoding="utf-8")
+
+
+def _entry(result: dict, rid: str) -> dict:
+    t = result["time"]
+    return {"id": rid, "name": result["region"]["name"], "status": "ok", "file": f"cusum_{rid}.json",
+            "monitor_start": pd.Timestamp(t["monitor_start_ms"], unit="ms").isoformat(),
+            "monitor_end": pd.Timestamp(t["monitor_end_ms"], unit="ms").isoformat(), "peak_stat": max(result["stat"])}
+
+
+def run_catalog_file(args, cfg, out: Path) -> int:
+    from services.data_query.csv_catalog import CatalogError, parse_catalog_csv
+    path = Path(args.catalog_file)
+    try:
+        events = parse_catalog_csv(path)
+        name = args.name or path.stem
+        print(f"\n=== {name} ({len(events)} events from {path.name}, {events.attrs.get('skipped', 0)} rows skipped) ===")
+        result = run_catalog(events, name, bbox=args.bbox, min_mag=args.min_mag, monitor_days=args.monitor_days,
+                             monitor_start=args.monitor_start, cfg=cfg, progress=not args.quiet)
+    except ImportError as exc:
+        print(f"[!] The score model needs PyTorch, SciPy and tqdm: {exc}\n    pip install -r requirements.txt")
+        return 3
+    except (CatalogError, ValueError, OSError) as exc:
+        print(f"[!] {exc}")
+        return 1
+    rid = result["region"]["id"]
+    write_result(result, out / f"cusum_{rid}.json")
+    stat_csv(result).to_csv(out / f"cusum_{rid}_stat.csv", index=False)
+    write_index(out, [_entry(result, rid)], merge=True)
+    print(f"[+] Wrote {out}/cusum_{rid}.json. Load it in the portal (Your data) or copy it to docs/data/.")
+    return 0
 
 
 def main(argv=None) -> int:
@@ -54,6 +95,8 @@ def main(argv=None) -> int:
                           ntt=args.ntt, K=args.K, radius=args.radius, score_radius=args.score_radius,
                           n_update=args.n_update, n_epochs=args.epochs, lr=args.lr, update_lr=args.update_lr,
                           seed=args.seed)
+    if args.catalog_file:
+        return run_catalog_file(args, cfg, out)
     wanted = args.region or list(regions)
     entries, failures = [], 0
     for rid in wanted:
