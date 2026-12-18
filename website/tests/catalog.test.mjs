@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { catalogDoc, parseCatalogCsv, parseTime, slugify } from "../src/catalog.js";
 import { RegionResult } from "../src/results.js";
@@ -45,4 +46,13 @@ test("contour levels: n evenly spread fractions inside (0, 1), more levels = fin
   assert.ok(b[0] > 0 && b.at(-1) < 1);
   assert.ok(b[1] - b[0] < a[1] - a[0]);
   assert.deepEqual(contourFractions(1).length, 1);
+});
+
+test("normal-rate points: only the baseline, scaled to events per year, empty for an uploaded catalogue", () => {
+  const fx = new RegionResult(JSON.parse(readFileSync(new URL("../../tests/fixtures/standin_california.json", import.meta.url), "utf8")));
+  const pts = fx.normalRatePoints(), years = fx.baselineMs / (365.25 * 86400000);
+  assert.ok(pts.length > 0);
+  assert.ok(Math.abs(pts.reduce((s, p) => s + p.w, 0) * years - fx.doc.meta.n_baseline) < 1e-6, "sampled points scale back to the full baseline count");
+  const up = new RegionResult(catalogDoc("x", parseCatalogCsv("time,lat,lon,mag\n2020-01-01,1,2,3\n2021-01-01,1,2,4\n")));
+  assert.deepEqual(up.normalRatePoints(), []);
 });

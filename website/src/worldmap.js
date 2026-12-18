@@ -5,6 +5,7 @@ import { clamp, histogram, timeToX, xToTime } from "./timeline.js";
 import { DAY_MS, escapeHtml, fmtDate, fmtDateTime } from "./util.js";
 
 const MAX_MARKERS = 800;
+const NORMAL_FRACTIONS = [0.03, 0.08, 0.18, 0.35, 0.6, 0.85];   // dashed levels, as fractions of the normal rate's peak in view
 const WORLD = [[-60, -180], [78, 180]];
 const REGION_COLORS = ["#e879f9", "#38bdf8", "#facc15", "#4ade80", "#fb923c", "#f87171"];
 const ZONE_MAX_CELLS = 520;          // finer grid for the anomaly zones than for the (secondary) event density
@@ -163,6 +164,32 @@ export class WorldMap {
     return drawn;
   }
 
+  /**
+   * The long-term normal as dashed contour lines. It is the same at every cursor time (the cursor does not enter), so the
+   * grid is cached per view/kernel and only redrawn as lines. Levels are fractions of the peak normal rate in view.
+   */
+  _drawNormalContours(result, k, bounds) {
+    const r2 = (v) => v.toFixed(2);
+    const key = [result.doc.region.id, r2(bounds.west), r2(bounds.east), r2(bounds.south), r2(bounds.north), k.kernel, k.bwKm].join("|");
+    if (this._normal?.key !== key) {
+      const points = result.normalRatePoints();
+      if (!points.length) this._normal = { key, grid: null };
+      else {
+        const g = chooseGrid(bounds, k.bwKm, k.kernel, ZONE_MAX_CELLS);
+        const values = kernelDensityGrid({ points, bounds, nx: g.nx, ny: g.ny, bandwidthKm: g.bandwidthKm, kernel: k.kernel });
+        this._normal = { key, grid: { values, g, bounds, max: values.reduce((m, v) => (v > m ? v : m), 0) } };
+      }
+    }
+    const z = this._normal.grid;
+    if (!z || !(z.max > 0)) return null;
+    NORMAL_FRACTIONS.forEach((f, n) => {
+      const segs = contourSegments(z.values, z.g.nx, z.g.ny, z.max * f)
+        .map(([x0, y0, x1, y1]) => [gridToLatLng(z.bounds, z.g.nx, z.g.ny, x0, y0), gridToLatLng(z.bounds, z.g.nx, z.g.ny, x1, y1)]);
+      if (segs.length) L.polyline(segs, { color: "#e2e8f0", weight: 1 + n * 0.35, opacity: 0.9, dashArray: "6 5", interactive: false }).addTo(this.contours);
+    });
+    return { bandwidthKm: z.g.bandwidthKm, peak: z.max * 1e4 };      // events per year per 10^4 km^2
+  }
+
   // ---- render -----------------------------------------------------------------------------
   /**
    * @param {number} cursorMs
@@ -187,7 +214,7 @@ export class WorldMap {
     const bw = [];
 
     // the algorithm's output is the hero layer: finer grid, fill + contour lines
-    const style = S.zoneStyle || "both";
+    const style = S.zoneStyle || "contours";
     const bwZone = this._overlay("zones", S.showZones ? st.zone : [], S.zones, "zones", bounds, 220,
       { fill: style !== "contours", opacity: style === "both" ? 0.4 : 0.8, maxCells: ZONE_MAX_CELLS });
     const nLevels = S.showZones && style !== "fill" ? this._drawContours(S.zones, S.contourLevels ?? 14) : 0;
@@ -197,7 +224,10 @@ export class WorldMap {
     const evPts = events.map((e) => ({ lon: e.lon, lat: e.lat, w: S.eventWeight === "magnitude" ? Math.max(e.mag, 0) / 5 : 1 }));
     const bwEv = this._overlay("events", S.showEvents ? evPts : [], S.events, "events", bounds, 210, { opacity: 0.45 });
     if (bwEv) bw.push(`events h≈${Math.round(bwEv)} km`);
-    this._overlay("baseline", S.showBaseline ? result.baselinePoints(S.windowMs) : [], S.events, "baseline", bounds, 200, { opacity: 0.5 });
+    if (S.showBaseline) {
+      const normal = this._drawNormalContours(result, S.events, bounds);
+      if (normal) bw.push(`normal h≈${Math.round(normal.bandwidthKm)} km, peak ${sci(normal.peak)} ev/yr per 10⁴ km²`);
+    }
 
     if (S.showMarkers && events.length <= MAX_MARKERS) {
       for (const e of events) {

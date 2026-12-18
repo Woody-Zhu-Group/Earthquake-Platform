@@ -7,7 +7,7 @@
    "file": "cusum_california.json",
    "monitor_start": "2024-12-31T00:00:00",
    "monitor_end": "2025-12-31T00:00:00",
-   "peak_stat": 257049.59375
+   "peak_stat": 250779.75
   },
   {
    "id": "japan",

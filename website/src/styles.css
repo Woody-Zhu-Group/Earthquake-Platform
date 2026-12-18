@@ -49,3 +49,4 @@ button.region-chip.off { opacity: .7; }
 button.run-chip { background: #14532d; color: #dcfce7; border: 1px solid #22c55e; cursor: pointer; font-family: inherit; }
 button.run-chip:hover { background: #166534; }
 #run-monitor-days { width: 100%; box-sizing: border-box; background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 4px; padding: 4px 6px; }
+.legend-dash { display: inline-block; width: 60px; height: 0; border-top: 2px dashed #e2e8f0; vertical-align: middle; }

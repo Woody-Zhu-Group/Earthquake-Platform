@@ -40,7 +40,7 @@
   </div>
 
   <div class="control-group">
-    <label class="section-title">Event density (context)</label>
+    <label class="section-title">Kernel for long-term normal and event density</label>
     <select id="ev-kernel"></select>
     <div class="label-val"><span>Bandwidth h</span><span id="ev-bw-val">50 km</span></div>
     <input type="range" id="ev-bw" min="5" max="500" value="50" step="5">
@@ -51,7 +51,7 @@
 
   <div class="control-group">
     <label class="section-title">Anomaly zones: what the algorithm identifies</label>
-    <select id="zone-style"><option value="both">Show: contour lines + faint fill</option><option value="contours">Show: contours only</option><option value="fill">Show: fill only</option></select>
+    <select id="zone-style"><option value="contours" selected>Show: contour lines only</option><option value="both">Show: contour lines + faint fill</option><option value="fill">Show: fill only</option></select>
     <select id="zn-kernel"></select>
     <div class="label-val"><span>Bandwidth h</span><span id="zn-bw-val">60 km</span></div>
     <input type="range" id="zn-bw" min="5" max="800" value="60" step="5">
@@ -64,17 +64,17 @@
   <div class="control-group">
     <label class="section-title">Layers</label>
     <label class="checkbox-group"><input type="checkbox" id="show-events"><span>Event density (kernel, faint context)</span></label>
-    <label class="checkbox-group"><input type="checkbox" id="show-zones" checked><span>CUSUM anomaly zones (kernel)</span></label>
-    <label class="checkbox-group"><input type="checkbox" id="show-baseline"><span>Long-term normal (expected events in window)</span></label>
+    <label class="checkbox-group"><input type="checkbox" id="show-zones" checked><span>CUSUM anomaly zones (contours)</span></label>
+    <label class="checkbox-group"><input type="checkbox" id="show-baseline" checked><span>Long-term normal (dashed contours, static)</span></label>
     <label class="checkbox-group"><input type="checkbox" id="show-markers" checked><span>Event markers (orange ring = anomalous)</span></label>
     <label class="checkbox-group"><input type="checkbox" id="show-zonepts"><span>Detector region points &omega;</span></label>
     <label class="checkbox-group"><input type="checkbox" id="show-tectonic"><span>Tectonic plate boundaries</span></label>
   </div>
 
   <div class="legend">
-    <div class="label-val"><span>Events</span><span class="legend-bar events"></span></div>
+    <div class="label-val"><span>Event density (optional layer)</span><span class="legend-bar events"></span></div>
     <div class="label-val"><span>Anomaly zones (contour lines; every 4th is bold)</span><span class="legend-bar zones"></span></div>
-    <div class="label-val"><span>Long-term normal</span><span class="legend-bar baseline"></span></div>
+    <div class="label-val"><span>Long-term normal (dashed contours)</span><span class="legend-dash"></span></div>
     <div class="hint">Colour is absolute (not rescaled per frame), so brightness is comparable as you scroll. Kernels are widened automatically when a bandwidth is finer than the screen can show.</div>
   </div>
 </aside>

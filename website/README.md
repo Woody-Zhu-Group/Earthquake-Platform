@@ -57,10 +57,11 @@ Two separate kernel layers, each with its own kernel shape, bandwidth h (km) and
 
 * **Event kernel**: smooths the events in the observation window (each counts 1, or magnitude/5).
 * **Anomaly-zone kernel** (the main layer): smooths the detector's estimated region omega at the cursor time, weighted by each
-  point's anomaly measure (0..1), on a finer grid than the event layer. Drawn as a faint fill plus contour lines at `n` evenly spaced
+  point's anomaly measure (0..1), on a finer grid than the event layer. Drawn as contour lines only by default (a faint fill is optional) at `n` evenly spaced
   levels (4 to 30, default 14; every 4th is bold). Contour levels are fractions of the colour scale, so they are comparable over time.
 
 Colour is absolute: 1.0 = `saturation` unit-weight points stacked in one place, so intensity is comparable while
 scrolling. Kernels are evaluated in km on the sphere's local scale; if a bandwidth is finer than the screen resolves it is
-widened to 1.5 grid cells and the info row says so ("h≈ ... km"). An optional third layer shows the long-term normal rate as
-the expected number of events in the window, on the same colour scale as the events layer.
+widened to 1.5 grid cells and the info row says so ("h≈ ... km"). The long-term normal (on by default) is drawn as static dashed
+contours of the baseline event rate (events/yr), at 3, 8, 18, 35, 60 and 85 % of the peak rate in view; it does not change with the cursor
+or the window. Uploaded catalogues have no baseline, so they have no normal layer.

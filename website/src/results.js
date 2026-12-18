@@ -1,5 +1,6 @@
 // Loader and query helpers for detector result documents (see services/change_detection/pipeline.py, version 2).
 import { indexAtOrBefore } from "./timeline.js";
+import { DAY_MS } from "./util.js";
 
 export const RESULT_VERSION = 2;
 
@@ -52,6 +53,17 @@ export class RegionResult {
     const lo = indexAtOrBefore(this.eventTimes, startMs) + 1;
     const hi = indexAtOrBefore(this.eventTimes, endMs);
     return hi < lo ? [] : this.events.slice(lo, hi + 1);
+  }
+
+  /**
+   * The long-term "normal": the baseline events as weighted points, weight = events per year. Static (independent of
+   * the cursor and the window). Empty for an uploaded catalogue, which has no baseline.
+   */
+  normalRatePoints() {
+    const pts = this.doc.baseline_points ?? [];
+    if (!pts.length || !(this.baselineMs > 0)) return [];
+    const w = (this.doc.meta.n_baseline / pts.length) / (this.baselineMs / (365.25 * DAY_MS));
+    return pts.map(([lon, lat]) => ({ lon, lat, w }));
   }
 
   /** Long-term ("normal") activity as weighted points: weight = expected events in a window of `windowMs`. */

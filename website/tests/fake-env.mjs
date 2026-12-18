@@ -9,7 +9,7 @@ export const fixtureResult = read("../../tests/fixtures/standin_california.json"
 
 export function installFakeEnv({ capabilities = { run: false }, extraRoutes = () => null } = {}) {
   const env = { byId: {}, created: [], requested: [], rafQueue: [], rectHandlers: [],
-    calls: { polyline: 0, imageOverlay: 0, circleMarker: 0, removeLayer: 0, rectangle: 0, fitBounds: [] } };
+    calls: { polylines: [], polyline: 0, imageOverlay: 0, circleMarker: 0, removeLayer: 0, rectangle: 0, fitBounds: [] } };
   const { byId, calls } = env;
 
   function fakeEl(tag = "div") {
@@ -29,9 +29,9 @@ export function installFakeEnv({ capabilities = { run: false }, extraRoutes = ()
     return el;
   }
   const defaults = { "window-slider": "30", "ev-bw": "50", "ev-sat": "3", "zn-bw": "60", "zn-sat": "2", speed: "1", "time-slider": "10000",
-    "ev-weight": "count", "zone-style": "both", "ev-kernel": "gaussian", "zn-kernel": "gaussian", "min-mag": "0", "contour-levels": "14" };
+    "ev-weight": "count", "zone-style": "contours", "ev-kernel": "gaussian", "zn-kernel": "gaussian", "min-mag": "0", "contour-levels": "14" };
   globalThis.document = {
-    getElementById: (id) => (byId[id] ||= Object.assign(fakeEl(), { value: defaults[id] ?? "", checked: ["show-zones", "show-markers"].includes(id) })),
+    getElementById: (id) => (byId[id] ||= Object.assign(fakeEl(), { value: defaults[id] ?? "", checked: ["show-zones", "show-markers", "show-baseline"].includes(id) })),
     createElement: (tag) => fakeEl(tag),
   };
   globalThis.window = { devicePixelRatio: 1, addEventListener(type, fn) { (globalThis.window.handlers[type] ||= []).push(fn); }, handlers: {} };
@@ -49,7 +49,7 @@ export function installFakeEnv({ capabilities = { run: false }, extraRoutes = ()
       getBounds: () => ({ pad: () => ({ getWest: () => -180, getEast: () => 180, getSouth: () => -60, getNorth: () => 78 }) }) }),
     control: { zoom: () => layer() }, tileLayer: () => layer(), layerGroup: () => layer(), geoJSON: () => layer(),
     rectangle: () => { calls.rectangle++; const l = layer(); l.on = (type, fn) => { env.rectHandlers.push({ type, fn }); return l; }; return l; },
-    polyline: () => { calls.polyline++; return layer(); },
+    polyline: (_pts, opts = {}) => { calls.polyline++; calls.polylines.push(opts); return layer(); },
     circleMarker: () => { calls.circleMarker++; return layer(); },
     imageOverlay: () => { calls.imageOverlay++; return layer(); },
   };

@@ -44,12 +44,37 @@ test("clicking a region loads its file once, zooms to its frame and shows the de
   assert.equal(requested.filter((u) => u.endsWith("standin_california.json")).length, 1, "cached after the first click");
 });
 
-test("the algorithm's zone is drawn as fill plus contour lines, and 'contour detail' changes the number of levels", () => {
+test("by default the anomaly zone is contour lines only: no fill is drawn; 'contour detail' changes the number of levels", () => {
   key("End");
-  assert.ok(calls.imageOverlay >= 1 && calls.polyline > 0);
-  const lines = (levels) => { byId["contour-levels"].value = String(levels); byId["contour-levels"].handlers.input.forEach((h) => h.fn()); const b = calls.polyline; flush(); return calls.polyline - b; };
+  assert.equal(byId["zone-style"].value, "contours");
+  assert.equal(calls.imageOverlay, 0, "no filled layer at all by default");
+  const solid = () => calls.polylines.filter((o) => !o.dashArray).length;
+  assert.ok(solid() > 0, "zone contours are drawn");
+  const lines = (levels) => { byId["contour-levels"].value = String(levels); byId["contour-levels"].handlers.input.forEach((h) => h.fn()); const b = solid(); flush(); return solid() - b; };
   const coarse = lines(4), fine = lines(30);
   assert.ok(fine > coarse, `30 levels drew ${fine} contour layers vs ${coarse} for 4`);
+});
+
+test("the fill is still available as an option", () => {
+  byId["zone-style"].value = "both"; byId["zone-style"].handlers.change.forEach((h) => h.fn()); flush();
+  assert.ok(calls.imageOverlay >= 1);
+  byId["zone-style"].value = "contours"; byId["zone-style"].handlers.change.forEach((h) => h.fn()); flush();
+});
+
+test("the long-term normal is a dashed contour, on by default, and identical at every cursor time", () => {
+  assert.equal(byId["show-baseline"].checked, true);
+  const at = (slider) => { byId["time-slider"].value = String(slider); byId["time-slider"].handlers.input.forEach((h) => h.fn({ target: byId["time-slider"] })); const n = calls.polylines.length; flush(); return calls.polylines.slice(n); };
+  const a = at(3000), b = at(9500);
+  const dashed = (l) => l.filter((o) => o.dashArray);
+  assert.ok(dashed(a).length >= 3, `dashed normal contours drawn: ${dashed(a).length}`);
+  assert.equal(dashed(a).length, dashed(b).length, "static: the same dashed contours at any time");
+  assert.ok(a.filter((o) => !o.dashArray).every((o) => o.color.startsWith("rgb(")), "zone contours stay solid and ramp-coloured");
+  assert.match(info(), /normal h≈\d+ km, peak [\d.e+]+ ev\/yr per 10⁴ km²/);
+  byId["show-baseline"].checked = false; byId["show-baseline"].handlers.change.forEach((h) => h.fn({ target: byId["show-baseline"] }));
+  const n = calls.polylines.length; flush();
+  assert.equal(dashed(calls.polylines.slice(n)).length, 0, "switched off");
+  byId["show-baseline"].checked = true; byId["show-baseline"].handlers.change.forEach((h) => h.fn({ target: byId["show-baseline"] })); flush();
+  key("End");
 });
 
 test("event density is off by default (markers carry the events); turning it on adds the faint layer", () => {
